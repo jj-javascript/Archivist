@@ -35,6 +35,9 @@ Archivist - an internal communications platform featuring:
 - GitHub OAuth authentication
 - Multi-user support for cohort-sized teams
 
+**Production URL:** https://archivist-blue.vercel.app
+**Repo:** https://github.com/jj-javascript/Archivist
+
 ## Tech Stack
 - Next.js 14 (App Router)
 - TypeScript

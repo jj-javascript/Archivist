@@ -36,6 +36,15 @@ A communication application for the Hult Cohort Summer 2026 with AI-powered dail
 
 5. **Open** [http://localhost:3000](http://localhost:3000)
 
+## Production
+
+**Live URL:** https://archivist-blue.vercel.app
+
+After deploying, configure Supabase Auth (Authentication → URL Configuration):
+
+- **Site URL:** `https://archivist-blue.vercel.app`
+- **Redirect URLs:** `https://archivist-blue.vercel.app/**`, `http://localhost:3000/**`
+
 ## Database Schema
 
 Run this in Supabase SQL Editor:
