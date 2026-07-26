@@ -43,7 +43,7 @@ A communication application for the Hult Cohort Summer 2026 with AI-powered dail
 After deploying, configure Supabase Auth (Authentication → URL Configuration):
 
 - **Site URL:** `https://archivist-blue.vercel.app`
-- **Redirect URLs:** `https://archivist-blue.vercel.app/**`, `http://localhost:3000/**`
+- **Redirect URLs:** `https://archivist-blue.vercel.app/**`, `http://localhost:3000/**`, `http://localhost:3000/auth/callback`, `https://archivist-blue.vercel.app/auth/callback`
 
 ## Database Schema
 
@@ -96,16 +96,35 @@ create policy "Archives viewable by authenticated" on daily_archives for select 
 -- Auto-create profile on signup
 create or replace function handle_new_user()
 returns trigger as $$
+declare
+  chosen_username text;
 begin
-  insert into profiles (id, username)
-  values (new.id, coalesce(new.raw_user_meta_data->>'user_name', split_part(new.email, '@', 1)));
+  chosen_username := coalesce(
+    nullif(new.raw_user_meta_data->>'user_name', ''),
+    nullif(new.raw_user_meta_data->>'preferred_username', ''),
+    nullif(new.raw_user_meta_data->>'login', ''),
+    nullif(split_part(new.email, '@', 1), ''),
+    'user_' || substr(replace(new.id::text, '-', ''), 1, 8)
+  );
+
+  while exists (select 1 from public.profiles where username = chosen_username) loop
+    chosen_username := chosen_username || '_' || substr(replace(new.id::text, '-', ''), 1, 4);
+  end loop;
+
+  insert into public.profiles (id, username)
+  values (new.id, chosen_username);
   return new;
 end;
-$$ language plpgsql security definer;
+$$ language plpgsql security definer set search_path = public;
 
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function handle_new_user();
+
+-- FK for PostgREST username joins on messages
+alter table messages
+  add constraint messages_user_id_profiles_fkey
+  foreign key (user_id) references profiles(id);
 ```
 
 ## Generate Daily Summary

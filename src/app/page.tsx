@@ -17,6 +17,11 @@ export default function Home() {
     fetchMessages()
     fetchArchives()
 
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+      setLoading(false)
+    })
+
     const channel = supabase
       .channel('messages')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
@@ -24,7 +29,10 @@ export default function Home() {
       })
       .subscribe()
 
-    return () => { supabase.removeChannel(channel) }
+    return () => {
+      subscription.unsubscribe()
+      supabase.removeChannel(channel)
+    }
   }, [])
 
   useEffect(() => {
@@ -34,17 +42,46 @@ export default function Home() {
   async function checkUser() {
     const { data: { user } } = await supabase.auth.getUser()
     setUser(user)
+
+    if (user) {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('id', user.id)
+        .single()
+
+      if (!profile) {
+        const { error } = await supabase.from('profiles').insert({
+          id: user.id,
+          username: user.email?.split('@')[0] || `user_${user.id.slice(0, 8)}`,
+        })
+
+        if (error) {
+          console.error('Failed to create profile:', error)
+        }
+      }
+    }
+
     setLoading(false)
   }
 
   async function fetchMessages() {
-    const { data } = await supabase
+    const { data: messages } = await supabase
       .from('messages')
-      .select('*, profiles(username)')
+      .select('*')
       .eq('channel_id', 'general')
       .order('created_at', { ascending: true })
       .limit(50)
-    if (data) setMessages(data)
+
+    if (!messages) return
+
+    const userIds = [...new Set(messages.map((m) => m.user_id).filter(Boolean))]
+    const { data: profiles } = userIds.length
+      ? await supabase.from('profiles').select('id, username').in('id', userIds)
+      : { data: [] as { id: string; username: string }[] }
+
+    const profileMap = Object.fromEntries((profiles ?? []).map((p) => [p.id, p]))
+    setMessages(messages.map((m) => ({ ...m, profiles: profileMap[m.user_id] })))
   }
 
   async function fetchArchives() {
@@ -61,16 +98,26 @@ export default function Home() {
     e.preventDefault()
     if (!newMessage.trim() || !user) return
 
-    await supabase.from('messages').insert({
+    const { error } = await supabase.from('messages').insert({
       content: newMessage,
       user_id: user.id,
-      channel_id: 'general'
+      channel_id: 'general',
     })
+
+    if (error) {
+      console.error('Failed to send message:', error)
+      alert('Failed to send message. Please try again.')
+      return
+    }
+
     setNewMessage('')
   }
 
   async function signIn() {
-    await supabase.auth.signInWithOAuth({ provider: 'github' })
+    await supabase.auth.signInWithOAuth({
+      provider: 'github',
+      options: { redirectTo: `${window.location.origin}/auth/callback` },
+    })
   }
 
   async function signOut() {
